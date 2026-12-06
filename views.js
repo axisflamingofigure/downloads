@@ -107,8 +107,8 @@ function vOverview() {
    ${card("search", "search", "t-purple", "Поиск", "Любой репозиторий GitHub", "Смотреть и добавлять")}
    ${card("settings", "sliders", "t-gray", "Настройки", "Токен, резерв, оформление", `обновлено ${ago(S.ref)}`)}</div>`;
   const freshHtml = fresh.length ? panel(`${icon("zap")} Свежие релизы`, `<div class="scroll"><table><thead><tr><th>Релиз</th><th>Опубликован</th><th>Скачали</th></tr></thead><tbody>${fresh.map(f => `<tr><td>${repoLink(f.repo)} <span class="mut">${esc(f.tag)}</span></td><td>${ago(f.t)}</td><td><b>${fmt(f.dl)}</b></td></tr>`).join("")}</tbody></table></div><p class="mut small" style="margin:8px 0 0">Это точное число скачиваний с момента публикации релиза.</p>`) : "";
-  const allEv = feedEvents(names, S.nowS - 7 * DAY, Infinity), shown = allEv.slice(0, V.ov.feedAll ? 50 : 8);
-  const feedHtml = panel(`${icon("clock")} Последние скачивания`, feedTable(shown, V.ov.feedAll) + (allEv.length > 8 ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="feedmore">${V.ov.feedAll ? "Свернуть" : "Показать больше"}</button></div>` : "") + FEED_NOTE, `<button class="btn sm" data-act="feedrefresh">${icon("refresh")} Обновить</button>`);
+  const lastL = lastDownloads(names), shownL = V.ov.feedAll ? lastL : lastL.slice(0, 8);
+  const feedHtml = panel(`${icon("clock")} Последние скачивания`, lastTable(shownL) + (lastL.length > 8 ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="feedmore">${V.ov.feedAll ? "Свернуть" : "Показать все (" + lastL.length + ")"}</button></div>` : "") + FEED_NOTE, `<button class="btn sm" data-act="feedrefresh">${icon("refresh")} Обновить</button>`);
   const chart = panel("Скачивания по дням", `<div id="ovchart" class="chart"></div><div class="legend"><span><i style="background:var(--blue)"></i>будни</span><span><i style="background:var(--c7)"></i>выходные</span><span><i style="background:var(--green)"></i>лучший день</span><span>~ данные неполные</span></div>`, seg("ovrange", [[14, "14"], [30, "30"], [60, "60"]], V.ov.range));
   const rows = matrix(names, Math.min(Math.max(days, 2), V.ov.range));
   const showCols = names.length <= 12 ? names : [];
@@ -259,13 +259,24 @@ function feedEvents(names, t0, t1) {
   names.forEach(r => { const s = rec(r).s; for (let i = s.length - 1; i >= 1 && s[i][0] >= t0; i--) { if (s[i][0] >= t1) continue; const d = s[i][1] - s[i - 1][1]; if (d > 0) ev.push({ r, t: s[i][0], from: s[i - 1][0], d }); } });
   return ev.sort((a, b) => b.t - a.t);
 }
+function lastDownloads(names) {
+  return names.map(r => { const s = rec(r).s; let t = 0; for (let i = s.length - 1; i >= 1; i--) if (s[i][1] > s[i - 1][1]) { t = s[i][0]; break; } return { r, t }; }).sort((a, b) => b.t - a.t);
+}
+function whenStr(ts) {
+  const d = new Date(ts * 1000), tm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const k = dayIndexOf(ts);
+  return (k === 0 ? "сегодня" : k === 1 ? "вчера" : d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })) + ", " + tm;
+}
+function lastTable(rows) {
+  return `<div class="scroll"><table><tbody>${rows.map(e => `<tr><td class="name" style="text-align:left">${repoLink(e.r)}</td><td style="text-align:right">${e.t ? `<b>${whenStr(e.t)}</b></td><td class="mut small" style="text-align:right">${ago(e.t)}` : `<span class="mut">нет данных</span></td><td>`}</td></tr>`).join("")}</tbody></table></div>`;
+}
 function feedTable(ev, withDay) {
   if (!ev.length) return '<div class="empty">Скачиваний в этот период не было</div>';
   const tm = ts => new Date(ts * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const span = e => { const m = Math.round((e.t - e.from) / 60); return m < 90 ? `за ${m} мин` : m < 2880 ? `за ${Math.round(m / 60)} ч` : `за ${Math.round(m / 1440)} дн`; };
-  return `<div class="scroll"><table><tbody>${ev.map(e => `<tr><td style="width:${withDay ? 118 : 60}px"><b>${withDay ? esc(new Date(e.t * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })) + ", " : ""}${tm(e.t)}</b></td><td class="name" style="text-align:left">${repoLink(e.r)}</td><td class="mut small">${span(e)}</td><td><b class="up">+${fmt(e.d)}</b></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table><tbody>${ev.map(e => `<tr><td style="width:${withDay ? 118 : 60}px"><b>${withDay ? esc(new Date(e.t * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })) + ", " : ""}${tm(e.t)}</b></td><td class="name" style="text-align:left">${repoLink(e.r)}</td></tr>`).join("")}</tbody></table></div>`;
 }
-const FEED_NOTE = '<p class="mut small" style="margin:10px 0 0">GitHub не сообщает, кто и когда именно скачал файл. Лента строится по замерам счётчика: время в строке это момент замера, а «за N мин» показывает, за какой промежуток набежало число.</p>';
+const FEED_NOTE = '<p class="mut small" style="margin:10px 0 0">Время — момент последнего замера, когда счётчик вырос (замеры каждые 30 минут). GitHub не сообщает точное время скачивания.</p>';
 A.feedmore = () => { V.ov.feedAll = !V.ov.feedAll; render(); };
 A.feedrefresh = async () => { const ok = await liveRefresh(true); if (ok) { render(); toast("Обновлено с GitHub"); } else toast("Не удалось обновить, попробуйте позже"); };
 
@@ -527,7 +538,7 @@ function vSettings() {
    <div class="row"><button class="btn primary" data-act="savetok">Сохранить</button>${S.token ? '<button class="btn danger" data-act="forgettok">Удалить токен</button>' : ""}<a class="btn" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">${icon("ext")} Создать токен</a></div>
    <p class="mut small" style="margin-bottom:0">В форме создания: Repository access → Only select repositories → ваш репозиторий сайта; Permissions → Contents → Read and write.</p>`);
   const pass = panel(`${icon("lock")} Пароль`, S.enc ? `<p style="margin-top:0">Защита включена: история и список лежат в зашифрованном виде, без пароля их не прочитать.</p><p class="mut small">Пароль общий для всех. Чтобы сменить: новый впишите в секрет <b>STATS_PASSWORD</b>, старый на время сохраните в секрете <b>STATS_PASSWORD_OLD</b>, запустите Collect и потом удалите старый секрет.</p><div class="row"><button class="btn" data-act="forgetpw">Выйти и забыть пароль в этом браузере</button></div>` : `<p style="margin-top:0">Сейчас статистика открыта всем, кто знает адрес сайта.</p><p class="mut small" style="margin-bottom:0">Чтобы закрыть паролем: Settings → Secrets and variables → Actions → New repository secret → имя <b>STATS_PASSWORD</b>, значение — надёжная фраза (12+ символов). Затем Actions → Collect → Run workflow.</p>`);
-  const hist = panel(`${icon("folder")} История`, `<p style="margin-top:0">Репозиториев: <b>${nrep}</b> · снимков: <b>${fmt(nsn)}</b> · история с <b>${isFinite(first) ? fTs(first) : "—"}</b> · в архиве: <b>${Object.keys(d.archive || {}).length}</b></p><div class="row"><button class="btn" data-act="backup">${icon("download")} Скачать резервную копию</button></div><p class="mut small" style="margin-bottom:0">Копия содержит все данные в открытом виде, храните её в надёжном месте. Репозитории, убранные из списков, лежат в архиве и возвращаются вместе с историей при повторном добавлении.</p>`);
+  const hist = panel(`${icon("folder")} История`, `<p style="margin-top:0">Репозиториев: <b>${nrep}</b> · снимков: <b>${fmt(nsn)}</b> · история с <b>${isFinite(first) ? fTs(first) : "—"}</b> · в архиве: <b>${Object.keys(d.archive || {}).length}</b></p><div class="row"><button class="btn" data-act="backup">${icon("download")} Скачать резервную копию</button></div><p class="mut small" style="margin-bottom:0">Копия содержит все данные в открытом виде, храните её в надёжном месте. Репозитории, убранные из списков, лежат в архиве и возвращаются вместе с историей при повторном добавлении.</p><h3 style="margin:16px 0 6px;font-size:14px">Удалить репозиторий и его историю навсегда</h3><div class="row"><input type="text" id="purgeinp" list="purgelist" placeholder="владелец/репозиторий" style="flex:1;min-width:180px"><datalist id="purgelist">${Object.keys(d.repos).concat(Object.keys(d.archive || {})).map(k => `<option value="${esc(k)}">`).join("")}</datalist><button class="btn danger" data-act="purge">Удалить навсегда</button></div><p class="mut small" style="margin-bottom:0">Удаляются все снимки и из списков, и из архива. Вернуть нельзя. Нужен токен из «Доступ и сохранение».</p>`);
   const look = panel(`${icon(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")} Оформление`, seg("theme", [["dark", "Тёмная"], ["light", "Светлая"]], document.documentElement.dataset.theme));
   const cfg = panel("Файл списков", `<pre style="margin:0;white-space:pre-wrap;font-size:13px;color:var(--mut)">${esc(S.cfg ? serializeConfig(S.cfg) : "Файл не прочитан")}</pre>`);
   return access + pass + hist + look + cfg;
@@ -620,3 +631,26 @@ setInterval(async () => {
   if (!S.data || $("#modal") || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
   try { S.nowS = Date.now() / 1000; if (S.enc) { const e = await fetchText("data/history.enc"); if (e) setData(JSON.parse(await decryptText(e, S.password))); } else { const t = await fetchText("data/history.json"); if (t) setData(JSON.parse(t)); } if (S.token) await liveRefresh(); render(); } catch (e) { }
 }, 600000);
+
+A.purge = async () => {
+  const raw = ($("#purgeinp").value || "").trim(), r = normRepo(raw); if (!r) return toast("Впишите владелец/репозиторий");
+  if (!S.token || !detectSite()) return toast("Нужен токен: добавьте его выше в «Доступ и сохранение»");
+  const d = S.data, find = o => Object.keys(o || {}).find(k => lc(k) === lc(r));
+  const k1 = find(d.repos), k2 = find(d.archive);
+  if (!k1 && !k2 && !Object.values(ensureCfg()).some(c => c.repos.some(x => lc(x) === lc(r)))) return toast("Такого репозитория нет в истории");
+  if (!confirm(`Удалить ${r} и всю его историю навсегда?`)) return;
+  try {
+    const cfg = ensureCfg();
+    for (const c of Object.values(cfg)) {
+      c.repos = c.repos.filter(x => lc(x) !== lc(r));
+      if (c.users.some(u => lc(u) === lc(r.split("/")[0])) && !c.skip.some(x => lc(x) === lc(r))) c.skip.push(r);
+    }
+    if (k1) delete d.repos[k1]; if (k2) delete d.archive[k2];
+    for (const n of Object.keys(d.lists || {})) d.lists[n] = d.lists[n].filter(x => lc(x) !== lc(r));
+    await saveConfig();
+    const txt = JSON.stringify(d);
+    if (S.enc) await saveFile("data/history.enc", await encryptText(txt, S.password), "data: remove " + r);
+    else await saveFile("data/history.json", txt, "data: remove " + r);
+    setData(d); toast("Удалено навсегда: " + r); render();
+  } catch (e) { toast("Не удалось: " + e.message); }
+};
