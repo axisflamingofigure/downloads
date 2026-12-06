@@ -107,13 +107,15 @@ function vOverview() {
    ${card("search", "search", "t-purple", "Поиск", "Любой репозиторий GitHub", "Смотреть и добавлять")}
    ${card("settings", "sliders", "t-gray", "Настройки", "Токен, резерв, оформление", `обновлено ${ago(S.ref)}`)}</div>`;
   const freshHtml = fresh.length ? panel(`${icon("zap")} Свежие релизы`, `<div class="scroll"><table><thead><tr><th>Релиз</th><th>Опубликован</th><th>Скачали</th></tr></thead><tbody>${fresh.map(f => `<tr><td>${repoLink(f.repo)} <span class="mut">${esc(f.tag)}</span></td><td>${ago(f.t)}</td><td><b>${fmt(f.dl)}</b></td></tr>`).join("")}</tbody></table></div><p class="mut small" style="margin:8px 0 0">Это точное число скачиваний с момента публикации релиза.</p>`) : "";
+  const allEv = feedEvents(names, S.nowS - 7 * DAY, Infinity), shown = allEv.slice(0, V.ov.feedAll ? 50 : 8);
+  const feedHtml = panel(`${icon("clock")} Последние скачивания`, feedTable(shown, V.ov.feedAll) + (allEv.length > 8 ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="feedmore">${V.ov.feedAll ? "Свернуть" : "Показать больше"}</button></div>` : "") + FEED_NOTE, `<button class="btn sm" data-act="feedrefresh">${icon("refresh")} Обновить</button>`);
   const chart = panel("Скачивания по дням", `<div id="ovchart" class="chart"></div><div class="legend"><span><i style="background:var(--blue)"></i>будни</span><span><i style="background:var(--c7)"></i>выходные</span><span><i style="background:var(--green)"></i>лучший день</span><span>~ данные неполные</span></div>`, seg("ovrange", [[14, "14"], [30, "30"], [60, "60"]], V.ov.range));
   const rows = matrix(names, Math.min(Math.max(days, 2), V.ov.range));
   const showCols = names.length <= 12 ? names : [];
   const table = panel("Таблица по дням", `<div class="scroll"><table><thead><tr><th>День</th>${showCols.map(r => `<th title="${esc(r)}">${esc(rname(r))}</th>`).join("")}<th>Всего</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(fDayFull(r.date))}${r.j === 0 ? ' <span class="badge">сегодня</span>' : ""}</td>${showCols.map(n => `<td>${r.per[n] ? (r.per[n].ap ? "~" : "") + fmt(r.per[n].v) : '<span class="mut">—</span>'}</td>`).join("")}<td><b>${r.tot == null ? "—" : (r.ap ? "~" : "") + fmt(r.tot)}</b></td></tr>`).join("")}</tbody></table></div>`,
     `<button class="btn sm" data-act="csv">${icon("download")} CSV</button>`);
   const wd = panel("В какие дни недели скачивают чаще", `<div id="wdchart" class="chart"></div>`);
-  return hero + cards + freshHtml + chart + table + wd;
+  return hero + cards + freshHtml + feedHtml + chart + table + wd;
 }
 
 
@@ -249,6 +251,23 @@ A.dlcfg = async () => { const t = A._lastCfgText || S.cfgText || ""; download(S.
 A.close = () => closeModal();
 
 function dayIndexOf(t) { for (let j = 0; j < 1500; j++) if (midnight(j) <= t) return j; return 1500; }
+
+
+/* ===== лента скачиваний: по замерам счётчика ===== */
+function feedEvents(names, t0, t1) {
+  const ev = [];
+  names.forEach(r => { const s = rec(r).s; for (let i = s.length - 1; i >= 1 && s[i][0] >= t0; i--) { if (s[i][0] >= t1) continue; const d = s[i][1] - s[i - 1][1]; if (d > 0) ev.push({ r, t: s[i][0], from: s[i - 1][0], d }); } });
+  return ev.sort((a, b) => b.t - a.t);
+}
+function feedTable(ev, withDay) {
+  if (!ev.length) return '<div class="empty">Скачиваний в этот период не было</div>';
+  const tm = ts => new Date(ts * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const span = e => { const m = Math.round((e.t - e.from) / 60); return m < 90 ? `за ${m} мин` : m < 2880 ? `за ${Math.round(m / 60)} ч` : `за ${Math.round(m / 1440)} дн`; };
+  return `<div class="scroll"><table><tbody>${ev.map(e => `<tr><td style="width:${withDay ? 118 : 60}px"><b>${withDay ? esc(new Date(e.t * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })) + ", " : ""}${tm(e.t)}</b></td><td class="name" style="text-align:left">${repoLink(e.r)}</td><td class="mut small">${span(e)}</td><td><b class="up">+${fmt(e.d)}</b></td></tr>`).join("")}</tbody></table></div>`;
+}
+const FEED_NOTE = '<p class="mut small" style="margin:10px 0 0">GitHub не сообщает, кто и когда именно скачал файл. Лента строится по замерам счётчика: время в строке это момент замера, а «за N мин» показывает, за какой промежуток набежало число.</p>';
+A.feedmore = () => { V.ov.feedAll = !V.ov.feedAll; render(); };
+A.feedrefresh = async () => { const ok = await liveRefresh(true); if (ok) { render(); toast("Обновлено с GitHub"); } else toast("Не удалось обновить, попробуйте позже"); };
 
 /* ===== ТРЕНДЫ ===== */
 function rank(title, ic, rows, fmtv, hint) {
@@ -396,7 +415,8 @@ function vCalendar() {
   let detail = "";
   if (sel != null) {
     const rows = names.map(r => ({ r, d: dd(r, sel) })).filter(x => x.d).sort((a, b) => b.d.v - a.d.v);
-    detail = panel(esc(fDayFull(dayDate(sel))), rows.length ? `<div class="scroll"><table><tbody>${rows.map(x => `<tr><td class="name">${repoLink(x.r)}</td><td><b>${x.d.ap ? "~" : ""}${fmt(x.d.v)}</b></td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">За этот день нет данных</div>');
+    const evd = feedEvents(names, midnight(sel), sel === 0 ? Infinity : midnight(sel - 1)), evHtml = evd.length ? `<h3 style="margin:16px 0 4px;font-size:14px">По времени</h3>` + feedTable(evd, false) : "";
+    detail = panel(esc(fDayFull(dayDate(sel))), (rows.length ? `<div class="scroll"><table><tbody>${rows.map(x => `<tr><td class="name">${repoLink(x.r)}</td><td><b>${x.d.ap ? "~" : ""}${fmt(x.d.v)}</b></td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">За этот день нет данных</div>') + evHtml);
   }
   const scopeSel = `<select data-chg="scope"><option value="">Все репозитории списка</option>${all.map(r => `<option value="${esc(r)}" ${S.scope === r ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>`;
   return panel(`${icon("cal")} ${esc(title)}`, `<div class="toolbar">${scopeSel}<span class="sp"></span><button class="btn sm" data-act="calnav" data-v="-1">←</button><button class="btn sm" data-act="calnav" data-v="0">Сегодня</button><button class="btn sm" data-act="calnav" data-v="1">→</button></div>
